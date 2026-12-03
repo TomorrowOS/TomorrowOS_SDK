@@ -24,6 +24,13 @@ const tagDraftByDevice = {};
 let tagInputFocusDeviceId = null;
 let renderingDeviceCards = false;
 
+/** deviceId -> whether the screen reports device.firmware.update as supported (device.info.getCapabilities). */
+const firmwareSupportByDevice = {};
+/** deviceId -> time (ms) before which a failed capability check is not retried. */
+const firmwareSupportRetryAt = {};
+const firmwareSupportChecking = new Set();
+const FIRMWARE_SUPPORT_RETRY_MS = 30000;
+
 const TAG_RULE_OPS = [
   { value: "any", label: "any of" },
   { value: "all", label: "all of" },
@@ -1497,6 +1504,7 @@ async function fetchDevices() {
         // Tags are optional for the card list; the next poll retries.
       }
       renderDeviceCards();
+      refreshFirmwareSupport();
       scheduleReconnectGraceRerender();
     }
   } catch (err) {
@@ -2010,6 +2018,15 @@ function renderDeviceCards() {
     rebootBtn.textContent = "Reboot";
     rebootBtn.addEventListener("click", () => deviceAction(device.deviceId, "reboot"));
 
+    const firmwareBtn = document.createElement("button");
+    firmwareBtn.type = "button";
+    firmwareBtn.textContent = "Upgrade firmware";
+    firmwareBtn.title = "Upgrade the screen firmware";
+    firmwareBtn.dataset.firmwareDevice = device.deviceId;
+    // Hidden until the screen reports device.firmware.update as supported (see refreshFirmwareSupport).
+    firmwareBtn.style.display = firmwareButtonVisible(device) ? "" : "none";
+    firmwareBtn.addEventListener("click", () => upgradeDeviceFirmware(device.deviceId));
+
     const clearBtn = document.createElement("button");
     clearBtn.type = "button";
     clearBtn.textContent = "Clear";
@@ -2046,6 +2063,7 @@ function renderDeviceCards() {
     actions.appendChild(infoBtn);
     actions.appendChild(capBtn);
     actions.appendChild(rebootBtn);
+    actions.appendChild(firmwareBtn);
     actions.appendChild(clearBtn);
     actions.appendChild(logsBtn);
     actions.appendChild(screenshotBtn);
@@ -2864,6 +2882,78 @@ async function deviceAction(deviceId, action) {
     alert("Content cleared on device, but playlist assignments were not removed. Restart CMS with latest SDK.");
   }
   if (action === "reboot" || action === "content/clear") await fetchDevices();
+}
+
+/** The "Upgrade firmware" button is shown only for a connected screen that reports support for it. */
+function firmwareButtonVisible(device) {
+  return (
+    resolveDeviceConnectionState(device) === "online" &&
+    firmwareSupportByDevice[device.deviceId] === true
+  );
+}
+
+function applyFirmwareButtonVisibility() {
+  for (const btn of document.querySelectorAll("[data-firmware-device]")) {
+    const device = devicesCache.find((d) => d.deviceId === btn.dataset.firmwareDevice);
+    btn.style.display = device && firmwareButtonVisible(device) ? "" : "none";
+  }
+}
+
+async function checkFirmwareSupport(deviceId) {
+  try {
+    const res = await fetch(`/device/${encodeURIComponent(deviceId)}/get-capabilities`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.status === "failed") throw new Error("capabilities unavailable");
+    const cap = data.data && data.data.capabilities && data.data.capabilities["device.firmware.update"];
+    firmwareSupportByDevice[deviceId] = !!(cap && cap.supported === true);
+    delete firmwareSupportRetryAt[deviceId];
+  } catch {
+    // Unknown: keep the button hidden and try again later.
+    firmwareSupportRetryAt[deviceId] = Date.now() + FIRMWARE_SUPPORT_RETRY_MS;
+  } finally {
+    firmwareSupportChecking.delete(deviceId);
+    applyFirmwareButtonVisibility();
+  }
+}
+
+/** Asks each connected screen once whether it supports firmware upgrade; forgets screens that went offline. */
+function refreshFirmwareSupport() {
+  for (const device of devicesCache) {
+    const id = device.deviceId;
+    if (resolveDeviceConnectionState(device) !== "online") {
+      delete firmwareSupportByDevice[id];
+      delete firmwareSupportRetryAt[id];
+      continue;
+    }
+    if (id in firmwareSupportByDevice || firmwareSupportChecking.has(id)) continue;
+    if ((firmwareSupportRetryAt[id] || 0) > Date.now()) continue;
+    firmwareSupportChecking.add(id);
+    void checkFirmwareSupport(id);
+  }
+}
+
+async function upgradeDeviceFirmware(deviceId) {
+  if (!deviceId) return;
+  const ok = confirm(
+    "Upgrade the firmware of this screen?\n\n" +
+      "The screen downloads a large firmware file (over 1 GB), installs it and restarts. " +
+      "Keep it powered on and connected until it finishes. Only supported models are upgraded."
+  );
+  if (!ok) return;
+  const res = await fetch(`/device/${encodeURIComponent(deviceId)}/firmware/upgrade`, {
+    method: "POST"
+  });
+  const data = await res.json().catch(() => ({ status: "failed", error: "Invalid server response" }));
+  showResult({ deviceId, action: "firmware/upgrade", ...data });
+  if (!res.ok) {
+    alert(data.error || "Firmware upgrade failed");
+    return;
+  }
+  alert("Firmware upgrade started. Use Logs to follow progress; the screen restarts when it is done.");
 }
 
 async function viewDeviceLogs(deviceId) {

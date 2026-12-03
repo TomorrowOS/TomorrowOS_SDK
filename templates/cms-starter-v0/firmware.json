@@ -1,0 +1,199 @@
+{
+  "_readme": [
+    "FIRMWARE TABLE. Read on every request, so edits need no restart. Keys that start with an underscore are ignored.",
+    "WHAT IT DOES: the Control Panel 'Upgrade firmware' button (shown only for screens that report device.firmware.update as supported) looks up the screen's model here, then tells the screen which firmware file to download and install.",
+    "THE ENTRIES BELOW ARE AN EXAMPLE. Replace the models, versions and softwareId values with the firmware you are allowed to distribute and have tested. Ask Samsung which software ID applies to your firmware.",
+    "PLATFORMS: one section per platform under 'platforms'. The section name must match a platform adapter in firmware-platforms.ts (only 'tizen' exists today). To support another platform, add its adapter there and then add a section with the same name here. File names must be unique across platforms.",
+    "TO USE IT FOR REAL: 1) put your firmware files on a server the screens can reach and trust. 2) Set urlBase to that folder, or put the files in baseDir and leave urlBase empty so this CMS serves them itself. 3) List each model with its file and version. 4) Test on one screen first.",
+    "platforms.<id>.baseDir: folder on the CMS machine that holds the firmware files. Only used when urlBase and the model's own url are both empty. Served at GET /firmware/<file>.",
+    "platforms.<id>.urlBase: remote folder. The screen downloads <urlBase>/<file>. The CMS checks the address with a HEAD request first and refuses to upgrade if it is not accessible. The address below is only a placeholder; replace it.",
+    "models.<MODEL>: the model name must match the model the screen reports in device.info.get.",
+    "models.<MODEL>.file: file name of the firmware image.",
+    "models.<MODEL>.version: full firmware name, in the same format as the firmware shown by device.info.get (for Tizen: family and number joined by a dash, for example S-PTMLWWC-1220.4). A screen already on this version or newer is not upgraded. A different family prefix is refused.",
+    "models.<MODEL>.softwareId (Tizen): Samsung software ID passed to updateFirmware. Defaults to \"0\".",
+    "models.<MODEL>.url (optional): full download address for that one model. Overrides urlBase."
+  ],
+  "platforms": {
+    "tizen": {
+      "baseDir": "./firmware",
+      "urlBase": "https://firmware.example.com/firmware",
+      "models": {
+        "QM43C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QM50C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QM55C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QM65C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QM75C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QM85C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QM98C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QH43C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QH50C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QH55C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QH65C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QH75C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QH98C": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QB98C-N": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "SM32HX-P": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "SM55HX-P": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "SM85HX-P": {
+          "file": "1220.4.bem",
+          "version": "S-PTMLWWC-1220.4",
+          "softwareId": "0"
+        },
+        "QM32C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "SH37C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB13C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB13C-T": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB24C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB24C-T": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB43C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB50C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB55C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB65C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB75C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB85C": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB43C-N": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB50C-N": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB55C-N": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB65C-N": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB75C-N": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        },
+        "QB85C-N": {
+          "file": "1190.4.bem",
+          "version": "S-KSU2EWWC-1190.4",
+          "softwareId": "1"
+        }
+      }
+    }
+  }
+}

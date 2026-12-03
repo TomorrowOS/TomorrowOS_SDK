@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tomorrowos.dev/protocol/v1/brand.schema.json",
+  "title": "Brand object",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+    "tagline": { "type": "string", "maxLength": 120 },
+    "targetPlatforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": ["tizen", "brightsign", "webos", "android_managed", "android_generic", "chromeos_managed", "windows_player"]
+      }
+    },
+    "primaryColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "secondaryColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "backgroundColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "textColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "logoPath": { "type": "string" },
+    "logoPathOnDark": { "type": "string" },
+    "fontFamily": { "type": "string" },
+    "fontUrl": { "type": "string" },
+    "supportUrl": { "type": "string" },
+    "supportEmail": { "type": "string" },
+    "cmsEndpoint": { "type": "string" },
+    "activationScreen": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "headline": { "type": "string" },
+        "instructions": { "type": "string" },
+        "showDeviceInfo": { "type": "boolean" },
+        "showNetworkStatus": { "type": "boolean" },
+        "backgroundImagePath": { "type": "string" },
+        "theme": { "enum": ["light", "dark", "auto"] }
+      }
+    },
+    "cms": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "useCase": {
+          "enum": ["restaurant", "retail", "corporate", "wayfinding", "transit", "education", "healthcare", "other"]
+        },
+        "hostingTarget": { "enum": ["here", "vercel", "railway", "self-hosted"] },
+        "expectedScreens": { "type": "integer", "minimum": 1 },
+        "features": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "bulkCommands": { "type": "boolean" },
+            "proofOfPlay": { "type": "boolean" },
+            "contentScheduling": { "type": "boolean" },
+            "userManagement": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "protocolVersion": { "type": "string", "const": "1.0" }
+  }
+}

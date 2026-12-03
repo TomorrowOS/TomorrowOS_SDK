@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tomorrowos.dev/protocol/v1/device-info.schema.json",
+  "title": "Device information",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "uptimeSec": { "type": ["number", "null"] },
+    "online": { "type": ["boolean", "null"] },
+    "deviceId": { "type": ["string", "null"] },
+    "model": { "type": ["string", "null"] },
+    "firmware": { "type": ["string", "null"] },
+    "serialNumber": { "type": ["string", "null"] },
+    "platform": { "type": "string" },
+    "runtimeVersion": { "type": "string" },
+    "appId": { "type": "string" },
+    "appVersion": { "type": "string" },
+    "error": { "type": "string" }
+  }
+}

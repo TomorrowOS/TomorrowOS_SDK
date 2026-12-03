@@ -489,6 +489,12 @@ function parseDevicePath(pathname: string): {
   return { deviceId, action };
 }
 
+/**
+ * Browser origins allowed to read GET /devices. The Windows host serves every
+ * third-party app from this one virtual host, whichever URL the app was installed from.
+ */
+const DEVICES_READ_ORIGINS = new Set<string>(["https://tomorrowos.packages"]);
+
 export class TomorrowOS extends EventEmitter {
   readonly brand: TomorrowOSBrand;
   private readonly store: TomorrowOSStore;
@@ -2293,6 +2299,28 @@ export class TomorrowOS extends EventEmitter {
       let pathname = url.pathname || "/";
       if (pathname.length > 1 && pathname.endsWith("/")) {
         pathname = pathname.slice(0, -1);
+      }
+
+      // /brand.json is public branding. Browser apps on other origins (for example a
+      // third-party app inside the Windows host) need to read it, so allow any origin
+      // for this path only.
+      if (pathname === "/brand.json") {
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        if (method === "OPTIONS") {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+      }
+
+      // /devices lists paired devices, so only the listed origins may read it from a
+      // browser. Every third-party app in the Windows host runs on this one origin.
+      if (pathname === "/devices") {
+        const origin = req.headers.origin;
+        if (typeof origin === "string" && DEVICES_READ_ORIGINS.has(origin)) {
+          res.setHeader("Access-Control-Allow-Origin", origin);
+        }
+        res.setHeader("Vary", "Origin");
       }
 
       const screenTagsHandled = await handleScreenTagHttp(req, res, {
