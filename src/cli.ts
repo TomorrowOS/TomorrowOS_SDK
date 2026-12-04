@@ -40,6 +40,23 @@ function removeStarterArtifacts(destDir: string): void {
   if (fs.existsSync(modulesPath)) fs.rmSync(modulesPath, { recursive: true, force: true });
 }
 
+/**
+ * npm pack omits files named `.gitignore`, so each starter ships its rules as
+ * `gitignore`. Rename that copy to `.gitignore` in the new project. An existing
+ * `.gitignore` (init --force) is left as it is.
+ */
+function installStarterGitignore(destDir: string): boolean {
+  const shipped = path.join(destDir, "gitignore");
+  const target = path.join(destDir, ".gitignore");
+  if (!fs.existsSync(shipped)) return false;
+  if (fs.existsSync(target)) {
+    fs.rmSync(shipped, { force: true });
+    return false;
+  }
+  fs.renameSync(shipped, target);
+  return true;
+}
+
 function initializeStarterSQLite(destDir: string): string {
   const dbPath = path.join(path.resolve(destDir), "data", "tomorrowos.db");
   const store = new SQLiteStore(dbPath);
@@ -93,6 +110,7 @@ function copyStarter(destDir: string, force: boolean, hosting: StarterHosting): 
     recursive: true,
     filter: (source) => shouldCopyStarterEntry(src, source),
   });
+  const installedGitignore = installStarterGitignore(resolved);
   patchStarterPackageJson(resolved);
   removeStarterArtifacts(resolved);
   const dbPath = initializeStarterSQLite(resolved);
@@ -103,6 +121,9 @@ function copyStarter(destDir: string, force: boolean, hosting: StarterHosting): 
   console.log(`[tomorrowos] @tomorrowos/sdk dependency: ^${sdkVer}`);
   console.log(`[tomorrowos] Initialized SQLite database: ${dbPath}`);
   console.log(`[tomorrowos] Env template: ${path.join(resolved, ".env.example")}`);
+  if (installedGitignore) {
+    console.log(`[tomorrowos] Git ignore: ${path.join(resolved, ".gitignore")}`);
+  }
   if (hosting === "replit") {
     console.log("Next: npm install, then npm start (see REPLIT_SETUP.md on Replit)");
   } else {
