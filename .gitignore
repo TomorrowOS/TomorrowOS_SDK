@@ -2,3 +2,32 @@ node_modules/
 dist/
 *.log
 .DS_Store
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.jks
+*.keystore
+
+# Local runtime data and uploads
+data/
+*.db
+*.sqlite
+*.sqlite3
+templates/**/uploads/*
+!templates/**/uploads/.gitkeep
+
+# Test and tool output
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
