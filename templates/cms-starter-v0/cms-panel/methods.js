@@ -1167,7 +1167,7 @@ function loadEditorFromSelection() {
   if (nameInput) nameInput.value = pl.name || "";
   loadScheduleIntoForm(pl.schedule);
   editorItems = (pl.items || []).map((item) => ({
-    id: crypto.randomUUID(),
+    id: generateClientUuid(),
     assetId: item.assetId,
     url: item.url,
     name: item.url?.split("/").pop() || "asset",
@@ -1505,6 +1505,7 @@ async function fetchDevices() {
       }
       renderDeviceCards();
       refreshFirmwareSupport();
+      refreshDeviceOrientations();
       scheduleReconnectGraceRerender();
     }
   } catch (err) {
@@ -1592,18 +1593,178 @@ function appendHardwareTimerStatusRow(meta, device) {
   meta.appendChild(row);
 }
 
+function generateClientUuid() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+const deviceOrientationByDevice = Object.create(null);
+const deviceOrientationRetryAt = Object.create(null);
+const deviceOrientationChecking = new Set();
+
+function orientationToRotationDeg(orientation) {
+  const text = String(orientation || "").trim().toLowerCase();
+  if (text === "portrait-right") return 270;
+  if (text === "portrait-left") return 90;
+  return 0;
+}
+
+function getDeviceScreenshotRotation(deviceId, deviceOrScreenshot) {
+  if (deviceId && deviceOrientationByDevice[deviceId]) {
+    return orientationToRotationDeg(deviceOrientationByDevice[deviceId]);
+  }
+  const direct = deviceOrScreenshot?.orientation;
+  if (direct) return orientationToRotationDeg(direct);
+  return 0;
+}
+
+async function fetchDeviceOrientation(deviceId, options) {
+  if (!deviceId || deviceOrientationChecking.has(deviceId)) return null;
+  const skipRender = Boolean(options?.skipRender);
+  deviceOrientationChecking.add(deviceId);
+  try {
+    const res = await fetch(`/device/${encodeURIComponent(deviceId)}/get-info`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    });
+    if (!res.ok) {
+      deviceOrientationRetryAt[deviceId] = Date.now() + 30_000;
+      return null;
+    }
+    const payload = await res.json();
+    const orient = payload?.data?.orientation;
+    if (orient === "landscape" || orient === "portrait-right" || orient === "portrait-left") {
+      const changed = deviceOrientationByDevice[deviceId] !== orient;
+      deviceOrientationByDevice[deviceId] = orient;
+      delete deviceOrientationRetryAt[deviceId];
+      if (!skipRender && changed && typeof renderDeviceCards === "function") {
+        renderDeviceCards();
+      }
+      return orient;
+    }
+    deviceOrientationRetryAt[deviceId] = Date.now() + 30_000;
+    return null;
+  } catch {
+    deviceOrientationRetryAt[deviceId] = Date.now() + 30_000;
+    return null;
+  } finally {
+    deviceOrientationChecking.delete(deviceId);
+  }
+}
+
+function refreshDeviceOrientations() {
+  if (!Array.isArray(devicesCache)) return;
+  const now = Date.now();
+  for (const device of devicesCache) {
+    const id = device?.deviceId;
+    if (!id) continue;
+    if (resolveDeviceConnectionState(device) !== "online") continue;
+    if (deviceOrientationByDevice[id]) continue;
+    if (deviceOrientationRetryAt[id] && now < deviceOrientationRetryAt[id]) continue;
+    void fetchDeviceOrientation(id);
+  }
+}
+
+const rotatedScreenshotCache = new Map();
+
+function renderRotatedScreenshotToImg(imgEl, srcUrl, rotationDeg) {
+  const deg = rotationDeg === 90 || rotationDeg === 180 || rotationDeg === 270 ? rotationDeg : 0;
+  const token = `${srcUrl}#rot=${deg}#t=${Date.now()}`;
+  imgEl.dataset.renderToken = token;
+
+  if (deg === 0) {
+    imgEl.style.visibility = "";
+    imgEl.src = srcUrl;
+    return;
+  }
+
+  const cacheKey = `${srcUrl}|${deg}`;
+  const cached = rotatedScreenshotCache.get(cacheKey);
+  if (cached) {
+    imgEl.style.visibility = "";
+    imgEl.src = cached;
+    return;
+  }
+
+  // Hide the <img> while the offscreen image loads and rotates, so browsers do not
+  // paint a broken-image icon + alt text for an <img> that has no src yet.
+  imgEl.style.visibility = "hidden";
+
+  const sourceImg = new Image();
+  sourceImg.crossOrigin = "anonymous";
+  sourceImg.onload = () => {
+    if (imgEl.dataset.renderToken !== token) return;
+    const w = sourceImg.naturalWidth || sourceImg.width;
+    const h = sourceImg.naturalHeight || sourceImg.height;
+    if (!w || !h) {
+      imgEl.src = srcUrl;
+      imgEl.style.visibility = "";
+      return;
+    }
+    const swap = deg === 90 || deg === 270;
+    const canvas = document.createElement("canvas");
+    canvas.width = swap ? h : w;
+    canvas.height = swap ? w : h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      imgEl.src = srcUrl;
+      imgEl.style.visibility = "";
+      return;
+    }
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.drawImage(sourceImg, -w / 2, -h / 2);
+    try {
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      if (rotatedScreenshotCache.size >= 30) {
+        const oldestKey = rotatedScreenshotCache.keys().next().value;
+        if (oldestKey !== undefined) rotatedScreenshotCache.delete(oldestKey);
+      }
+      rotatedScreenshotCache.set(cacheKey, dataUrl);
+      imgEl.src = dataUrl;
+    } catch {
+      imgEl.src = srcUrl;
+    }
+    imgEl.style.visibility = "";
+  };
+  sourceImg.onerror = () => {
+    if (imgEl.dataset.renderToken !== token) return;
+    imgEl.src = srcUrl;
+    imgEl.style.visibility = "";
+  };
+  sourceImg.src = srcUrl;
+}
+
 function createDeviceScreenshotThumb(device) {
   const slot = document.createElement("div");
   slot.className = "device-screenshot-slot";
   const screenshot = device.latestScreenshot;
   if (screenshot?.url) {
+    const rotationDeg = getDeviceScreenshotRotation(device.deviceId, device);
+    if (rotationDeg === 90 || rotationDeg === 270) {
+      slot.classList.add("is-portrait");
+    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "device-screenshot-thumb";
     btn.title = `Last screenshot — ${formatDateTimeSeconds(screenshot.capturedAt)}`;
     const img = document.createElement("img");
     img.alt = `Last screenshot for ${device.deviceId}`;
-    img.src = screenshotThumbUrl(screenshot);
+    renderRotatedScreenshotToImg(img, screenshotThumbUrl(screenshot), rotationDeg);
     btn.appendChild(img);
     btn.addEventListener("click", () => openScreenshotModal(device.deviceId, screenshot));
     slot.appendChild(btn);
@@ -2726,7 +2887,7 @@ async function addAssetFromFile(file, queueIndex, queueTotal) {
   });
   const durationMs = await resolveVideoDurationMs(file, type, data);
   editorItems.push({
-    id: crypto.randomUUID(),
+    id: generateClientUuid(),
     assetId: data.assetId,
     url: data.url,
     name: file.name,
@@ -2978,9 +3139,17 @@ async function captureDeviceScreenshot(deviceId) {
     alert(data.error || "Screenshot failed");
     return;
   }
+  if (data.screenshot?.url && Array.isArray(devicesCache)) {
+    const target = devicesCache.find((d) => d?.deviceId === deviceId);
+    if (target) {
+      target.latestScreenshot = data.screenshot;
+    }
+  }
   const capturedAt = formatDateTimeSeconds(data.screenshot?.capturedAt);
   alert(`Screenshot captured successfully${capturedAt ? ` at ${capturedAt}` : ""}.`);
-  void fetchDevices();
+  delete deviceOrientationByDevice[deviceId];
+  await fetchDeviceOrientation(deviceId, { skipRender: true });
+  await fetchDevices();
 }
 
 async function viewLatestScreenshot(deviceId) {
@@ -3004,15 +3173,25 @@ function openScreenshotModal(deviceId, screenshot) {
   const capturedAt = formatDateTimeSeconds(screenshot.capturedAt);
   hint.textContent = `Device ${deviceId} — captured at ${capturedAt}`;
   const cacheBust = encodeURIComponent(screenshot.capturedAt || Date.now());
-  img.src = `${screenshot.url}${screenshot.url.includes("?") ? "&" : "?"}v=${cacheBust}`;
+  const srcUrl = `${screenshot.url}${screenshot.url.includes("?") ? "&" : "?"}v=${cacheBust}`;
+  const rotationDeg = getDeviceScreenshotRotation(deviceId, screenshot);
+  renderRotatedScreenshotToImg(img, srcUrl, rotationDeg);
   img.classList.remove("hidden");
   modal.classList.remove("hidden");
+
+  if (!deviceOrientationByDevice[deviceId]) {
+    void fetchDeviceOrientation(deviceId).then((orient) => {
+      if (!orient || modal.classList.contains("hidden")) return;
+      renderRotatedScreenshotToImg(img, srcUrl, orientationToRotationDeg(orient));
+    });
+  }
 }
 
 function closeScreenshotModal() {
   const modal = document.getElementById("screenshotModal");
   const img = document.getElementById("screenshotModalImage");
   if (img) {
+    delete img.dataset.renderToken;
     img.removeAttribute("src");
     img.classList.add("hidden");
   }
