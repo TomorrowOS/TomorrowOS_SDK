@@ -50,6 +50,7 @@ interface PairedDeviceRow {
   last_policy_push_at: string | null;
   last_screenshot_asset_id: string | null;
   last_screenshot_captured_at: string | null;
+  last_screenshot_orientation: string | null;
   on_off_timer_json: string | null;
 }
 
@@ -243,6 +244,9 @@ export class PostgresStore implements TomorrowOSMigratableStore {
 
       ALTER TABLE paired_devices
         ADD COLUMN IF NOT EXISTS last_screenshot_captured_at TEXT;
+
+      ALTER TABLE paired_devices
+        ADD COLUMN IF NOT EXISTS last_screenshot_orientation TEXT;
 
       ALTER TABLE paired_devices
         ADD COLUMN IF NOT EXISTS on_off_timer_json TEXT;
@@ -545,9 +549,10 @@ export class PostgresStore implements TomorrowOSMigratableStore {
         last_policy_push_at,
         last_screenshot_asset_id,
         last_screenshot_captured_at,
+        last_screenshot_orientation,
         on_off_timer_json
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
       ON CONFLICT (device_id) DO UPDATE SET
         pairing_token = EXCLUDED.pairing_token,
         paired_at = EXCLUDED.paired_at,
@@ -562,6 +567,7 @@ export class PostgresStore implements TomorrowOSMigratableStore {
         last_policy_push_at = EXCLUDED.last_policy_push_at,
         last_screenshot_asset_id = EXCLUDED.last_screenshot_asset_id,
         last_screenshot_captured_at = EXCLUDED.last_screenshot_captured_at,
+        last_screenshot_orientation = EXCLUDED.last_screenshot_orientation,
         on_off_timer_json = EXCLUDED.on_off_timer_json
     `, [
       deviceId,
@@ -578,6 +584,7 @@ export class PostgresStore implements TomorrowOSMigratableStore {
       record.lastPolicyPushAt ?? null,
       record.lastScreenshotAssetId ?? null,
       record.lastScreenshotCapturedAt ?? null,
+      record.lastScreenshotOrientation ?? null,
       record.onOffTimer ? JSON.stringify(record.onOffTimer) : null
     ]);
   }
@@ -1008,6 +1015,7 @@ export class PostgresStore implements TomorrowOSMigratableStore {
       lastPolicyPushAt: optionalString(row.last_policy_push_at),
       lastScreenshotAssetId: optionalString(row.last_screenshot_asset_id),
       lastScreenshotCapturedAt: optionalString(row.last_screenshot_captured_at),
+      lastScreenshotOrientation: optionalString(row.last_screenshot_orientation),
       ...(onOffTimer ? { onOffTimer } : {})
     };
   }

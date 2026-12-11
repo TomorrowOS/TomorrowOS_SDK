@@ -63,6 +63,7 @@ interface PairedDeviceRow {
   last_policy_push_at: string | null;
   last_screenshot_asset_id: string | null;
   last_screenshot_captured_at: string | null;
+  last_screenshot_orientation: string | null;
   on_off_timer_json: string | null;
 }
 
@@ -254,6 +255,7 @@ export class SQLiteStore implements TomorrowOSMigratableStore {
     this.addColumnIfMissing("paired_devices", "system_version TEXT");
     this.addColumnIfMissing("paired_devices", "last_screenshot_asset_id TEXT");
     this.addColumnIfMissing("paired_devices", "last_screenshot_captured_at TEXT");
+    this.addColumnIfMissing("paired_devices", "last_screenshot_orientation TEXT");
     this.addColumnIfMissing("paired_devices", "on_off_timer_json TEXT");
     this.addColumnIfMissing("device_registry", "display_name TEXT");
     this.migrateDropPlaylistVersionColumns();
@@ -601,9 +603,10 @@ export class SQLiteStore implements TomorrowOSMigratableStore {
         last_policy_push_at,
         last_screenshot_asset_id,
         last_screenshot_captured_at,
+        last_screenshot_orientation,
         on_off_timer_json
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_id) DO UPDATE SET
         pairing_token = excluded.pairing_token,
         paired_at = excluded.paired_at,
@@ -618,6 +621,7 @@ export class SQLiteStore implements TomorrowOSMigratableStore {
         last_policy_push_at = excluded.last_policy_push_at,
         last_screenshot_asset_id = excluded.last_screenshot_asset_id,
         last_screenshot_captured_at = excluded.last_screenshot_captured_at,
+        last_screenshot_orientation = excluded.last_screenshot_orientation,
         on_off_timer_json = excluded.on_off_timer_json
     `).run(
       deviceId,
@@ -634,6 +638,7 @@ export class SQLiteStore implements TomorrowOSMigratableStore {
       record.lastPolicyPushAt ?? null,
       record.lastScreenshotAssetId ?? null,
       record.lastScreenshotCapturedAt ?? null,
+      record.lastScreenshotOrientation ?? null,
       record.onOffTimer ? JSON.stringify(record.onOffTimer) : null
     );
   }
@@ -1054,6 +1059,7 @@ export class SQLiteStore implements TomorrowOSMigratableStore {
       lastPolicyPushAt: optionalString(row.last_policy_push_at),
       lastScreenshotAssetId: optionalString(row.last_screenshot_asset_id),
       lastScreenshotCapturedAt: optionalString(row.last_screenshot_captured_at),
+      lastScreenshotOrientation: optionalString(row.last_screenshot_orientation),
       ...(onOffTimer ? { onOffTimer } : {})
     };
   }

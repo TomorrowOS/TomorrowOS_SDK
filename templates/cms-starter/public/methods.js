@@ -1611,9 +1611,44 @@ function generateClientUuid() {
   });
 }
 
-const deviceOrientationByDevice = Object.create(null);
+const DEVICE_ORIENTATION_STORAGE_KEY = "tomorrowos.cms.deviceOrientation";
+const deviceOrientationByDevice = (() => {
+  const map = Object.create(null);
+  try {
+    const raw = window.localStorage?.getItem(DEVICE_ORIENTATION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (v === "landscape" || v === "portrait-right" || v === "portrait-left") {
+            map[k] = v;
+          }
+        }
+      }
+    }
+  } catch { /* ignore storage errors */ }
+  return map;
+})();
 const deviceOrientationRetryAt = Object.create(null);
 const deviceOrientationChecking = new Set();
+
+function rememberDeviceOrientation(deviceId, orient) {
+  if (!deviceId) return false;
+  if (orient !== "landscape" && orient !== "portrait-right" && orient !== "portrait-left") {
+    return false;
+  }
+  const changed = deviceOrientationByDevice[deviceId] !== orient;
+  deviceOrientationByDevice[deviceId] = orient;
+  if (changed) {
+    try {
+      window.localStorage?.setItem(
+        DEVICE_ORIENTATION_STORAGE_KEY,
+        JSON.stringify(deviceOrientationByDevice)
+      );
+    } catch { /* ignore storage errors */ }
+  }
+  return changed;
+}
 
 function orientationToRotationDeg(orientation) {
   const text = String(orientation || "").trim().toLowerCase();
@@ -1622,12 +1657,12 @@ function orientationToRotationDeg(orientation) {
   return 0;
 }
 
-function getDeviceScreenshotRotation(deviceId, deviceOrScreenshot) {
+function getDeviceScreenshotRotation(deviceId, screenshotOrDevice) {
+  const direct = screenshotOrDevice?.orientation;
+  if (direct) return orientationToRotationDeg(direct);
   if (deviceId && deviceOrientationByDevice[deviceId]) {
     return orientationToRotationDeg(deviceOrientationByDevice[deviceId]);
   }
-  const direct = deviceOrScreenshot?.orientation;
-  if (direct) return orientationToRotationDeg(direct);
   return 0;
 }
 
@@ -1648,8 +1683,7 @@ async function fetchDeviceOrientation(deviceId, options) {
     const payload = await res.json();
     const orient = payload?.data?.orientation;
     if (orient === "landscape" || orient === "portrait-right" || orient === "portrait-left") {
-      const changed = deviceOrientationByDevice[deviceId] !== orient;
-      deviceOrientationByDevice[deviceId] = orient;
+      const changed = rememberDeviceOrientation(deviceId, orient);
       delete deviceOrientationRetryAt[deviceId];
       if (!skipRender && changed && typeof renderDeviceCards === "function") {
         renderDeviceCards();
@@ -1754,7 +1788,7 @@ function createDeviceScreenshotThumb(device) {
   slot.className = "device-screenshot-slot";
   const screenshot = device.latestScreenshot;
   if (screenshot?.url) {
-    const rotationDeg = getDeviceScreenshotRotation(device.deviceId, device);
+    const rotationDeg = getDeviceScreenshotRotation(device.deviceId, screenshot);
     if (rotationDeg === 90 || rotationDeg === 270) {
       slot.classList.add("is-portrait");
     }
@@ -3179,7 +3213,7 @@ function openScreenshotModal(deviceId, screenshot) {
   img.classList.remove("hidden");
   modal.classList.remove("hidden");
 
-  if (!deviceOrientationByDevice[deviceId]) {
+  if (!screenshot.orientation && !deviceOrientationByDevice[deviceId]) {
     void fetchDeviceOrientation(deviceId).then((orient) => {
       if (!orient || modal.classList.contains("hidden")) return;
       renderRotatedScreenshotToImg(img, srcUrl, orientationToRotationDeg(orient));

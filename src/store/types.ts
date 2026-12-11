@@ -46,6 +46,8 @@ export interface PairedDeviceRecord {
   /** Latest device screenshot stored via uploaded_assets (local or Cloudinary). */
   lastScreenshotAssetId?: string;
   lastScreenshotCapturedAt?: string;
+  /** Orientation captured at the moment the latest screenshot was taken. */
+  lastScreenshotOrientation?: string;
   /** Screen mute schedule (not device power off). */
   onOffTimer?: DeviceOnOffTimer;
 }
