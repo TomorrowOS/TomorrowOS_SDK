@@ -245,6 +245,7 @@ export interface DeviceListItem {
   latestScreenshot: {
     url: string;
     capturedAt: string;
+    orientation?: string;
   } | null;
   /** Daily screen mute schedule (device stays connected). */
   onOffTimer: DeviceOnOffTimer | null;
@@ -282,6 +283,7 @@ export interface DeviceScreenshotInfo {
   capturedAt: string;
   mimeType: string;
   assetId?: string;
+  orientation?: string;
   width?: number;
   height?: number;
 }
@@ -290,6 +292,7 @@ interface DeviceScreenshotPayload {
   mimeType?: string;
   dataBase64?: string;
   capturedAt?: string;
+  orientation?: string;
   width?: number;
   height?: number;
 }
@@ -753,7 +756,8 @@ export class TomorrowOS extends EventEmitter {
           if (screenshot?.url) {
             latestScreenshot = {
               url: screenshot.url,
-              capturedAt: screenshot.capturedAt
+              capturedAt: screenshot.capturedAt,
+              ...(screenshot.orientation ? { orientation: screenshot.orientation } : {})
             };
           }
         } catch {
@@ -2229,12 +2233,25 @@ export class TomorrowOS extends EventEmitter {
     const paired = await this.store.getPairedDevice(deviceId);
     const previousAssetId = paired?.lastScreenshotAssetId;
 
+    const rawPayloadOrient =
+      typeof payload.orientation === "string"
+        ? payload.orientation.trim().toLowerCase()
+        : "";
+    const payloadOrientation =
+      rawPayloadOrient === "landscape" ||
+      rawPayloadOrient === "portrait-right" ||
+      rawPayloadOrient === "portrait-left"
+        ? rawPayloadOrient
+        : undefined;
+    const screenshotOrientation = payloadOrientation;
+
     const { asset } = await this.storeUploadedMediaAsset(body, safeName, mimeType);
     if (paired) {
       await this.store.setPairedDevice(deviceId, {
         ...paired,
         lastScreenshotAssetId: asset.id,
-        lastScreenshotCapturedAt: capturedAt
+        lastScreenshotCapturedAt: capturedAt,
+        lastScreenshotOrientation: screenshotOrientation
       });
     }
 
@@ -2248,6 +2265,7 @@ export class TomorrowOS extends EventEmitter {
       url: asset.url,
       capturedAt,
       mimeType: asset.mimeType || mimeType,
+      ...(screenshotOrientation ? { orientation: screenshotOrientation } : {}),
       width: typeof payload.width === "number" ? payload.width : undefined,
       height: typeof payload.height === "number" ? payload.height : undefined
     };
@@ -2267,7 +2285,10 @@ export class TomorrowOS extends EventEmitter {
           assetId: asset.id,
           url: asset.url,
           capturedAt,
-          mimeType: asset.mimeType || "image/jpeg"
+          mimeType: asset.mimeType || "image/jpeg",
+          ...(paired?.lastScreenshotOrientation
+            ? { orientation: paired.lastScreenshotOrientation }
+            : {})
         };
       }
     }
@@ -2286,6 +2307,26 @@ export class TomorrowOS extends EventEmitter {
       data.screenshot && typeof data.screenshot === "object"
         ? (data.screenshot as DeviceScreenshotPayload)
         : (data as DeviceScreenshotPayload);
+    if (!screenshot.orientation) {
+      try {
+        const infoRes = await this.sendDeviceCommand(deviceId, "device.info.get", {});
+        const rawOrient =
+          infoRes.status === "success" && infoRes.data && typeof infoRes.data === "object"
+            ? String((infoRes.data as Record<string, unknown>).orientation || "")
+                .trim()
+                .toLowerCase()
+            : "";
+        if (
+          rawOrient === "landscape" ||
+          rawOrient === "portrait-right" ||
+          rawOrient === "portrait-left"
+        ) {
+          screenshot.orientation = rawOrient;
+        }
+      } catch {
+        // Fall back to the last persisted orientation if get-info fails.
+      }
+    }
     return this.saveDeviceScreenshot(deviceId, screenshot);
   }
 

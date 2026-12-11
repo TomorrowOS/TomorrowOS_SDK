@@ -12,7 +12,7 @@
     "start": "tsx server.ts"
   },
   "dependencies": {
-    "@tomorrowos/sdk": "^1.2.6",
+    "@tomorrowos/sdk": "^1.2.8",
     "dotenv": "^17.2.3",
     "tsx": "^4.19.0"
   },
