@@ -5,7 +5,7 @@
  * - CMS_PASSWORD set → browser admin requires login; device paths stay public.
  *
  * Device-safe (always open): WebSocket upgrades (not handled here),
- * GET /brand.json, GET /devices, GET /status, GET/HEAD /uploads/*.
+ * GET /brand.json, GET /devices, GET /status, GET/HEAD /uploads/*, GET/HEAD /firmware/*.
  */
 
 import { createHmac, timingSafeEqual } from "crypto";
@@ -29,6 +29,8 @@ export function isDevicePublicPath(method: string, pathname: string): boolean {
   if (pathname === "/devices") return true;
   if (pathname === "/status") return true;
   if (pathname === "/uploads" || pathname.startsWith("/uploads/")) return true;
+  // The screen downloads firmware itself (no cookie); only files listed in firmware.json are served.
+  if (pathname.startsWith("/firmware/")) return true;
   return false;
 }
 
@@ -297,7 +299,7 @@ export function attachCmsAuth(server: Server): void {
   if (isCmsAuthEnabled()) {
     console.log("[TomorrowOS] CMS_PASSWORD is set — Control Panel requires /login");
     console.log(
-      "[TomorrowOS] Device paths remain open: WebSocket, /brand.json, /devices, /uploads/*"
+      "[TomorrowOS] Device paths remain open: WebSocket, /brand.json, /devices, /uploads/*, /firmware/*"
     );
   } else {
     console.log("[TomorrowOS] CMS_PASSWORD unset — Control Panel is open (dev mode)");

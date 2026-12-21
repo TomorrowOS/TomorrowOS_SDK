@@ -46,6 +46,8 @@ export interface PairedDeviceRecord {
   /** Latest device screenshot stored via uploaded_assets (local or Cloudinary). */
   lastScreenshotAssetId?: string;
   lastScreenshotCapturedAt?: string;
+  /** Orientation captured at the moment the latest screenshot was taken. */
+  lastScreenshotOrientation?: string;
   /** Screen mute schedule (not device power off). */
   onOffTimer?: DeviceOnOffTimer;
 }
@@ -65,11 +67,31 @@ export interface DeviceRegistryEntry {
   record: DeviceRegistryRecord;
 }
 
+/** Which screens play this playlist item. No rule means every screen. */
+export interface PlaylistItemTagRule {
+  match: "any" | "all" | "notAny" | "notAll";
+  tags: string[];
+}
+
+/**
+ * When this playlist item plays. Days are Monday-first:
+ * index 0 is Monday and index 6 is Sunday. No schedule means all the time.
+ */
+export interface PlaylistItemSchedule {
+  startDate?: string;
+  endDate?: string;
+  startTime?: string;
+  endTime?: string;
+  days?: boolean[];
+}
+
 export interface PlaylistItemRecord {
   url: string;
   assetId?: string;
   type?: string;
   durationMs?: number;
+  tagRule?: PlaylistItemTagRule;
+  schedule?: PlaylistItemSchedule;
 }
 
 export interface UploadedAssetRecord {
@@ -120,6 +142,12 @@ export interface DevicePlaylistAssignment {
   snapshot: PublishedPlaylistSnapshot;
 }
 
+/** Tags attached to screens, plus the shared tag catalog. */
+export interface ScreenTagState {
+  catalog: string[];
+  devices: Record<string, string[]>;
+}
+
 /**
  * Implement with Postgres, Redis, etc. Defaults to MemoryStore (Map).
  * All methods async so DB backends do not need sync adapters.
@@ -143,6 +171,8 @@ export interface TomorrowOSStore {
   listPlaylists(): Promise<StoredPlaylist[]>;
   getPlaylist(id: string): Promise<StoredPlaylist | undefined>;
   setPlaylist(record: StoredPlaylist): Promise<void>;
+  deletePlaylist(id: string): Promise<void>;
+  isPlaylistAssigned(playlistId: string): Promise<boolean>;
   isPlaylistNameTaken(name: string, excludeId?: string): Promise<boolean>;
   getUploadedAsset(id: string): Promise<UploadedAssetRecord | undefined>;
   getUploadedAssetBySha256(sha256: string): Promise<UploadedAssetRecord | undefined>;
@@ -152,6 +182,18 @@ export interface TomorrowOSStore {
   setDeviceAssignments(
     deviceId: string,
     assignments: DevicePlaylistAssignment[]
+  ): Promise<void>;
+  getScreenTagState(): Promise<ScreenTagState>;
+  replaceScreenTagState(state: ScreenTagState): Promise<void>;
+  getScreenReferences(deviceId: string): Promise<Record<string, string>>;
+  listScreenReferences(): Promise<Record<string, Record<string, string>>>;
+  setScreenReferences(
+    deviceId: string,
+    references: Record<string, string>
+  ): Promise<void>;
+  deleteScreenReferences(deviceId: string): Promise<void>;
+  replaceScreenReferences(
+    devices: Record<string, Record<string, string>>
   ): Promise<void>;
 }
 
@@ -164,6 +206,16 @@ export interface TomorrowOSDataSnapshot {
   deviceAssignments: Array<{
     deviceId: string;
     assignments: DevicePlaylistAssignment[];
+  }>;
+  /** Absent on snapshots exported before screen tags lived in the database. */
+  screenTags?: {
+    catalog: string[];
+    devices: Array<{ deviceId: string; tags: string[] }>;
+  };
+  /** Absent on snapshots exported before screen references lived in the database. */
+  screenReferences?: Array<{
+    deviceId: string;
+    references: Record<string, string>;
   }>;
 }
 
