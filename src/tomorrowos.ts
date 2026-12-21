@@ -15,6 +15,17 @@ import {
   resolvePairingCodeSecret
 } from "./pairing-code.js";
 import { PlaylistCatalog, type BuiltDevicePolicy } from "./playlist-catalog.js";
+import {
+  handleScreenReferenceHttp,
+  policyWithScreenReferences,
+  ScreenReferenceStore
+} from "./screen-references.js";
+import {
+  filterPolicyForScreen,
+  handleScreenTagHttp,
+  ScreenTagStore,
+  startItemScheduleRefresher
+} from "./screen-tags.js";
 import type {
   DeviceOnOffTimer,
   DeviceRegistryRecord,
@@ -234,6 +245,7 @@ export interface DeviceListItem {
   latestScreenshot: {
     url: string;
     capturedAt: string;
+    orientation?: string;
   } | null;
   /** Daily screen mute schedule (device stays connected). */
   onOffTimer: DeviceOnOffTimer | null;
@@ -271,6 +283,7 @@ export interface DeviceScreenshotInfo {
   capturedAt: string;
   mimeType: string;
   assetId?: string;
+  orientation?: string;
   width?: number;
   height?: number;
 }
@@ -279,6 +292,7 @@ interface DeviceScreenshotPayload {
   mimeType?: string;
   dataBase64?: string;
   capturedAt?: string;
+  orientation?: string;
   width?: number;
   height?: number;
 }
@@ -353,7 +367,8 @@ function resolveLastBootAt(
   return new Date(Math.min(inMs, exMs)).toISOString();
 }
 
-function resolveHelloDeviceId(msg: Record<string, unknown>): string | null {
+/** Identity for hello and resume: hardware serial when the message has one, otherwise deviceId. */
+function resolveSessionDeviceId(msg: Record<string, unknown>): string | null {
   const serial =
     typeof msg.serialNumber === "string" && msg.serialNumber.trim()
       ? msg.serialNumber.trim()
@@ -458,6 +473,14 @@ function sendJson(
   res.end(JSON.stringify(body));
 }
 
+function screenDataDirectory(store: TomorrowOSStore): string {
+  const databasePath = (store as { databasePath?: unknown }).databasePath;
+  if (typeof databasePath === "string" && databasePath && databasePath !== ":memory:") {
+    return path.dirname(databasePath);
+  }
+  return path.join(process.cwd(), "data");
+}
+
 function parseDevicePath(pathname: string): {
   deviceId: string;
   action: string;
@@ -468,6 +491,12 @@ function parseDevicePath(pathname: string): {
   const action = base[2];
   return { deviceId, action };
 }
+
+/**
+ * Browser origins allowed to read GET /devices. The Windows host serves every
+ * third-party app from this one virtual host, whichever URL the app was installed from.
+ */
+const DEVICES_READ_ORIGINS = new Set<string>(["https://tomorrowos.packages"]);
 
 export class TomorrowOS extends EventEmitter {
   readonly brand: TomorrowOSBrand;
@@ -487,12 +516,18 @@ export class TomorrowOS extends EventEmitter {
   private serverStartedAt: string | null = null;
   /** Port passed to listen(); used for suggested LAN CMS URL. */
   private listenPort: number | null = null;
+  private readonly screenTags: ScreenTagStore;
+  private readonly screenReferences: ScreenReferenceStore;
+  private scheduleRefreshStarted = false;
 
   constructor(options: TomorrowOSOptions) {
     super();
     this.brand = options.brand;
     this.store = options.store ?? new MemoryStore();
     this.playlists = new PlaylistCatalog(this.store);
+    const screenDataDirectoryPath = screenDataDirectory(this.store);
+    this.screenTags = new ScreenTagStore(this.store, screenDataDirectoryPath);
+    this.screenReferences = new ScreenReferenceStore(this.store, screenDataDirectoryPath);
   }
 
   /** Push all device assignments using latest playlist definitions (e.g. after reboot). */
@@ -526,7 +561,36 @@ export class TomorrowOS extends EventEmitter {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
       throw Object.assign(new Error("Device not connected"), { code: "DEVICE_OFFLINE" });
     }
-    return this.sendCommandToSocket(ws, deviceId, method, params);
+    const nextParams = await this.policyParamsForScreen(deviceId, method, params);
+    return this.sendCommandToSocket(ws, deviceId, method, nextParams);
+  }
+
+  /** Re-push connected screens when an item schedule window opens or closes. */
+  private startItemScheduleRefresh(): void {
+    if (this.scheduleRefreshStarted) return;
+    this.scheduleRefreshStarted = true;
+    startItemScheduleRefresher({
+      host: this,
+      store: this.store,
+      tags: this.screenTags
+    });
+  }
+
+  /** Drop playlist items this screen should not play, and hide tag/schedule fields. */
+  private async policyParamsForScreen(
+    deviceId: string,
+    method: string,
+    params: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    if (method !== "device.content.setPolicy" || !params || typeof params.policy !== "object") {
+      return params;
+    }
+    const tags = await this.screenTags.get(deviceId);
+    const references = await this.screenReferences.get(deviceId);
+    return {
+      ...params,
+      policy: policyWithScreenReferences(filterPolicyForScreen(params.policy, tags), references)
+    };
   }
 
   /** Verify a 6-character alphanumeric pairing code (POST /pairing/verify). */
@@ -630,6 +694,8 @@ export class TomorrowOS extends EventEmitter {
     }
 
     await this.store.deletePairedDevice(id);
+    await this.screenTags.deleteDevice(id);
+    await this.screenReferences.deleteDevice(id);
     this.pendingDeviceMeta.delete(id);
 
     if (screenshotAssetId) {
@@ -690,7 +756,8 @@ export class TomorrowOS extends EventEmitter {
           if (screenshot?.url) {
             latestScreenshot = {
               url: screenshot.url,
-              capturedAt: screenshot.capturedAt
+              capturedAt: screenshot.capturedAt,
+              ...(screenshot.orientation ? { orientation: screenshot.orientation } : {})
             };
           }
         } catch {
@@ -1324,6 +1391,7 @@ export class TomorrowOS extends EventEmitter {
 
     this.httpServer = server;
     this.wss = wss;
+    this.startItemScheduleRefresh();
     return server;
   }
 
@@ -2165,12 +2233,25 @@ export class TomorrowOS extends EventEmitter {
     const paired = await this.store.getPairedDevice(deviceId);
     const previousAssetId = paired?.lastScreenshotAssetId;
 
+    const rawPayloadOrient =
+      typeof payload.orientation === "string"
+        ? payload.orientation.trim().toLowerCase()
+        : "";
+    const payloadOrientation =
+      rawPayloadOrient === "landscape" ||
+      rawPayloadOrient === "portrait-right" ||
+      rawPayloadOrient === "portrait-left"
+        ? rawPayloadOrient
+        : undefined;
+    const screenshotOrientation = payloadOrientation;
+
     const { asset } = await this.storeUploadedMediaAsset(body, safeName, mimeType);
     if (paired) {
       await this.store.setPairedDevice(deviceId, {
         ...paired,
         lastScreenshotAssetId: asset.id,
-        lastScreenshotCapturedAt: capturedAt
+        lastScreenshotCapturedAt: capturedAt,
+        lastScreenshotOrientation: screenshotOrientation
       });
     }
 
@@ -2184,6 +2265,7 @@ export class TomorrowOS extends EventEmitter {
       url: asset.url,
       capturedAt,
       mimeType: asset.mimeType || mimeType,
+      ...(screenshotOrientation ? { orientation: screenshotOrientation } : {}),
       width: typeof payload.width === "number" ? payload.width : undefined,
       height: typeof payload.height === "number" ? payload.height : undefined
     };
@@ -2203,7 +2285,10 @@ export class TomorrowOS extends EventEmitter {
           assetId: asset.id,
           url: asset.url,
           capturedAt,
-          mimeType: asset.mimeType || "image/jpeg"
+          mimeType: asset.mimeType || "image/jpeg",
+          ...(paired?.lastScreenshotOrientation
+            ? { orientation: paired.lastScreenshotOrientation }
+            : {})
         };
       }
     }
@@ -2222,6 +2307,26 @@ export class TomorrowOS extends EventEmitter {
       data.screenshot && typeof data.screenshot === "object"
         ? (data.screenshot as DeviceScreenshotPayload)
         : (data as DeviceScreenshotPayload);
+    if (!screenshot.orientation) {
+      try {
+        const infoRes = await this.sendDeviceCommand(deviceId, "device.info.get", {});
+        const rawOrient =
+          infoRes.status === "success" && infoRes.data && typeof infoRes.data === "object"
+            ? String((infoRes.data as Record<string, unknown>).orientation || "")
+                .trim()
+                .toLowerCase()
+            : "";
+        if (
+          rawOrient === "landscape" ||
+          rawOrient === "portrait-right" ||
+          rawOrient === "portrait-left"
+        ) {
+          screenshot.orientation = rawOrient;
+        }
+      } catch {
+        // Fall back to the last persisted orientation if get-info fails.
+      }
+    }
     return this.saveDeviceScreenshot(deviceId, screenshot);
   }
 
@@ -2236,6 +2341,42 @@ export class TomorrowOS extends EventEmitter {
       if (pathname.length > 1 && pathname.endsWith("/")) {
         pathname = pathname.slice(0, -1);
       }
+
+      // /brand.json is public branding. Browser apps on other origins (for example a
+      // third-party app inside the Windows host) need to read it, so allow any origin
+      // for this path only.
+      if (pathname === "/brand.json") {
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        if (method === "OPTIONS") {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+      }
+
+      // /devices lists paired devices, so only the listed origins may read it from a
+      // browser. Every third-party app in the Windows host runs on this one origin.
+      if (pathname === "/devices") {
+        const origin = req.headers.origin;
+        if (typeof origin === "string" && DEVICES_READ_ORIGINS.has(origin)) {
+          res.setHeader("Access-Control-Allow-Origin", origin);
+        }
+        res.setHeader("Vary", "Origin");
+      }
+
+      const screenTagsHandled = await handleScreenTagHttp(req, res, {
+        host: this,
+        store: this.store,
+        tags: this.screenTags
+      });
+      if (screenTagsHandled) return;
+
+      const screenReferencesHandled = await handleScreenReferenceHttp(req, res, {
+        host: this,
+        store: this.store,
+        references: this.screenReferences
+      });
+      if (screenReferencesHandled) return;
 
       /** Same-origin brand for TomorrowOS players (e.g. GET /brand.json + applyBrand). */
       if (method === "GET" && pathname === "/brand.json") {
@@ -2788,7 +2929,7 @@ export class TomorrowOS extends EventEmitter {
       const type = msg.type;
 
       if (type === "device.hello") {
-        const deviceId = resolveHelloDeviceId(msg) ?? randomUUID();
+        const deviceId = resolveSessionDeviceId(msg) ?? randomUUID();
         const serialNumber =
           typeof msg.serialNumber === "string" && msg.serialNumber.trim()
             ? msg.serialNumber.trim()
@@ -2851,12 +2992,14 @@ export class TomorrowOS extends EventEmitter {
       }
 
       if (type === "device.resume") {
-        const deviceId = String(msg.deviceId ?? "");
+        const deviceId = resolveSessionDeviceId(msg);
         const pairingToken = String(msg.pairingToken ?? "");
 
         void (async () => {
-          const record = await this.store.getPairedDevice(deviceId);
-          if (!record || record.pairingToken !== pairingToken) {
+          const record = deviceId
+            ? await this.store.getPairedDevice(deviceId)
+            : undefined;
+          if (!deviceId || !record || record.pairingToken !== pairingToken) {
             ws.send(
               JSON.stringify({
                 type: "device.resume.failed",

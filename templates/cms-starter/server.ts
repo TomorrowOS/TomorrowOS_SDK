@@ -12,6 +12,7 @@ import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { createTomorrowOSStore, TomorrowOS } from "@tomorrowos/sdk";
 import { attachCmsAuth } from "./cms-auth.js";
+import { attachFirmwareRoutes } from "./firmware.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const brand = JSON.parse(readFileSync(join(__dirname, "brand.json"), "utf8"));
@@ -34,6 +35,9 @@ const server = tomorrowos.listen({
   autoListen: false
 });
 
+// Firmware routes sit inside the CMS auth wrapper (the upgrade button stays admin-only);
+// GET /firmware/* is device-public in cms-auth.ts so the screen can download the file.
+attachFirmwareRoutes(server, tomorrowos);
 attachCmsAuth(server);
 
 server.listen(port, host, () => {

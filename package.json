@@ -1,6 +1,6 @@
 {
   "name": "@tomorrowos/sdk",
-  "version": "1.1.5",
+  "version": "1.2.8",
   "description": "Server SDK for building and self-hosting digital signage CMS products with TomorrowOS players.",
   "type": "module",
   "main": "./dist/index.js",
@@ -27,11 +27,15 @@
     "REPLIT_UPGRADE.md",
     "PLAYER_INSTALL.md",
     "brand.schema.json",
-    "brand.example.json"
+    "brand.example.json",
+    "!templates/**/node_modules",
+    "!templates/**/.env",
+    "!templates/**/data"
   ],
   "scripts": {
     "build": "tsc",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "validate:protocol": "npm run build && node scripts/validate-protocol-schemas.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -50,24 +54,25 @@
     "@types/node": "^20.19.41",
     "@types/pg": "^8.20.0",
     "@types/ws": "^8.5.10",
+    "ajv": "^8.20.0",
     "typescript": "^5.5.0"
   },
   "repository": {
-     "type": "git",
-     "url": "git+https://github.com/TomorrowOS/TomorrowOS_SDK"
+    "type": "git",
+    "url": "git+https://github.com/TomorrowOS/TomorrowOS_SDK"
   },
-   "homepage": "https://docs.tomorrowos.org",
-   "bugs": {
+  "homepage": "https://docs.tomorrowos.org",
+  "bugs": {
     "url": "https://github.com/TomorrowOS/TomorrowOS_SDK/issues"
-    },
-    "keywords": [
-      "digital-signage",
-      "cms",
-      "tizen",
-      "brightsign",
-      "device-management",
-      "websocket",
-      "typescript"
-      ],
+  },
+  "keywords": [
+    "digital-signage",
+    "cms",
+    "tizen",
+    "brightsign",
+    "device-management",
+    "websocket",
+    "typescript"
+  ],
   "license": "Apache-2.0"
 }
